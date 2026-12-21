@@ -1,0 +1,7 @@
+customtkinter>=5.2,<6
+pystray>=0.19,<1
+Pillow>=10
+
+# testy i budowanie .exe
+pytest>=8
+pyinstaller>=6
