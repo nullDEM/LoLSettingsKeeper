@@ -18,9 +18,26 @@ from config import app_data_dir, load_settings, save_settings
 T = TypeVar("T")
 
 APP_TITLE = "LoL Settings Keeper"
-GREEN, ORANGE, RED, GRAY = "#2ecc71", "#f39c12", "#e74c3c", "#7f8c8d"
+
+# Paleta: ciemne tło, złoty akcent, kolory stanów.
+BG, CARD, CARD2, CARD3 = "#101216", "#1a1d23", "#242831", "#2f343f"
+TEXT, MUTED = "#ece9e2", "#8b919c"
+GOLD, GOLD_HOVER = "#c8aa6e", "#dcc088"
+GREEN, ORANGE, RED, GRAY = "#3ddc97", "#f5a524", "#ef5b5b", "#8b919c"
+# Stan pliku -> (kolor tekstu, tło plakietki, napis)
+PILLS = {
+    "locked": (GREEN, "#143527", "ZABLOKOWANY"),
+    "open": (ORANGE, "#3a2b0f", "ODBLOKOWANY"),
+    "missing": (RED, "#3b1a1d", "BRAK PLIKU"),
+    "none": (GRAY, CARD2, "—"),
+}
 REFRESH_MS = 2000
 POLL_MS = 200  # jak często GUI odbiera wyniki z wątku roboczego
+
+
+def shorten_path(path: Path, limit: int = 38) -> str:
+    text = str(path)
+    return text if len(text) <= limit else "…" + text[-(limit - 1):]
 
 
 class Dialog(ctk.CTkToplevel):
@@ -95,8 +112,9 @@ class App(ctk.CTk):
         self._dialog_open = False
 
         self.title(APP_TITLE)
-        self.geometry("520x640")
-        self.minsize(520, 640)
+        self.geometry("520x680")
+        self.minsize(520, 680)
+        self._statuses: list[core.FileStatus] = []
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._start_tray()
@@ -137,51 +155,133 @@ class App(ctk.CTk):
 
     # --- Budowa okna --------------------------------------------------------
 
-    def _section(self, parent: ctk.CTkBaseClass, title: str) -> ctk.CTkFrame:
-        frame = ctk.CTkFrame(parent)
-        frame.pack(fill="x", padx=4, pady=4)
-        ctk.CTkLabel(frame, text=title, font=ctk.CTkFont(size=14, weight="bold")).pack(
-            anchor="w", padx=10, pady=(6, 2)
-        )
-        return frame
+    def _card(self, parent: ctk.CTkBaseClass, **pack: Any) -> ctk.CTkFrame:
+        card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=14)
+        card.pack(fill="x", pady=pack.pop("pady", (0, 10)), **pack)
+        return card
 
-    def _row(self, parent: ctk.CTkBaseClass) -> ctk.CTkFrame:
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=10, pady=(2, 6))
-        return row
+    def _button(
+        self, parent: ctk.CTkBaseClass, text: str, command: Callable[[], None], primary: bool = False
+    ) -> ctk.CTkButton:
+        return ctk.CTkButton(
+            parent,
+            text=text,
+            command=command,
+            height=36,
+            corner_radius=10,
+            font=ctk.CTkFont(size=13, weight="bold" if primary else "normal"),
+            fg_color=GOLD if primary else CARD2,
+            hover_color=GOLD_HOVER if primary else CARD3,
+            text_color="#1a1405" if primary else TEXT,
+        )
 
     def _build_ui(self) -> None:
-        body = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=4, pady=4)
+        self.configure(fg_color=BG)
+        root = ctk.CTkFrame(self, fg_color="transparent")
+        root.pack(fill="both", expand=True, padx=16, pady=(14, 8))
 
-        folder = self._section(body, "Folder gry")
-        row = self._row(folder)
-        self.folder_label = ctk.CTkLabel(row, text="Szukam…", anchor="w", wraplength=330, justify="left")
-        self.folder_label.pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(row, text="Wskaż folder", width=110, command=self._choose_folder).pack(side="right")
+        head = ctk.CTkFrame(root, fg_color="transparent")
+        head.pack(fill="x", pady=(0, 10))
+        folder_button = self._button(head, "Wskaż folder", self._choose_folder)
+        folder_button.configure(width=110, height=32)
+        folder_button.pack(side="right")
+        badge = ctk.CTkLabel(
+            head, text="L", width=40, height=40, corner_radius=12, fg_color=GOLD,
+            text_color="#1a1405", font=ctk.CTkFont(size=22, weight="bold"),
+        )
+        badge.pack(side="left")
+        titles = ctk.CTkFrame(head, fg_color="transparent")
+        titles.pack(side="left", padx=10)
+        ctk.CTkLabel(titles, text=APP_TITLE, font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT).pack(anchor="w")
+        self.folder_label = ctk.CTkLabel(
+            titles, text="Szukam gry…", font=ctk.CTkFont(size=11), text_color=MUTED, anchor="w"
+        )
+        self.folder_label.pack(anchor="w")
 
-        status = self._section(body, "Status plików")
+        hero = self._card(root)
+        self.hero_title = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=20, weight="bold"), anchor="w")
+        self.hero_title.pack(fill="x", padx=16, pady=(14, 0))
+        self.hero_sub = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=12), text_color=MUTED, anchor="w")
+        self.hero_sub.pack(fill="x", padx=16, pady=(0, 10))
+        buttons = ctk.CTkFrame(hero, fg_color="transparent")
+        buttons.pack(fill="x", padx=16, pady=(0, 14))
+        self._button(buttons, "Zablokuj ustawienia", lambda: self._set_lock(True), primary=True).pack(
+            side="left", fill="x", expand=True, padx=(0, 5)
+        )
+        self._button(buttons, "Odblokuj ustawienia", lambda: self._set_lock(False)).pack(
+            side="left", fill="x", expand=True, padx=(5, 0)
+        )
+
+        files = self._card(root)
         self.file_vars: dict[str, tk.BooleanVar] = {}
         self.file_dots: dict[str, ctk.CTkLabel] = {}
         self.file_info: dict[str, ctk.CTkLabel] = {}
-        for name in core.ALL_FILES:
-            row = self._row(status)
+        for index, name in enumerate(core.ALL_FILES):
+            row = ctk.CTkFrame(files, fg_color="transparent")
+            row.pack(fill="x", padx=14, pady=(10 if index == 0 else 4, 10 if index == 2 else 4))
             var = tk.BooleanVar(value=name in self.settings.selected_files)
-            ctk.CTkCheckBox(row, text=name, variable=var, width=200, command=self._save_options).pack(side="left")
-            dot = ctk.CTkLabel(row, text="●", text_color=GRAY, font=ctk.CTkFont(size=18), width=20)
-            dot.pack(side="left")
-            info = ctk.CTkLabel(row, text="", anchor="w", font=ctk.CTkFont(size=12))
-            info.pack(side="left", padx=4)
-            self.file_vars[name], self.file_dots[name], self.file_info[name] = var, dot, info
+            ctk.CTkCheckBox(
+                row, text=name, variable=var, command=self._on_select, text_color=TEXT,
+                fg_color=GOLD, hover_color=GOLD_HOVER, border_color=MUTED, checkmark_color="#1a1405",
+                font=ctk.CTkFont(size=13),
+            ).pack(side="left")
+            pill = ctk.CTkLabel(
+                row, text="", width=104, height=24, corner_radius=12, font=ctk.CTkFont(size=10, weight="bold")
+            )
+            pill.pack(side="right")
+            info = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=MUTED)
+            info.pack(side="right", padx=10)
+            self.file_vars[name], self.file_dots[name], self.file_info[name] = var, pill, info
 
-        actions = self._section(body, "Akcje")
-        row = self._row(actions)
-        ctk.CTkButton(row, text="Zablokuj ustawienia", command=lambda: self._set_lock(True)).pack(
-            side="left", fill="x", expand=True, padx=(0, 4)
+        tabs = ctk.CTkTabview(
+            root, fg_color=CARD, corner_radius=14, height=200,
+            segmented_button_fg_color=CARD2, segmented_button_selected_color=GOLD,
+            segmented_button_selected_hover_color=GOLD_HOVER, segmented_button_unselected_color=CARD2,
+            segmented_button_unselected_hover_color=CARD3, text_color=TEXT,
         )
-        ctk.CTkButton(row, text="Odblokuj ustawienia", command=lambda: self._set_lock(False)).pack(
-            side="left", fill="x", expand=True, padx=(4, 0)
+        tabs.pack(fill="both", expand=True)
+        self.tabs = tabs
+        for title in ("Profile", "Ustawienia", "Log"):
+            tabs.add(title)
+        tabs._segmented_button.configure(font=ctk.CTkFont(size=12, weight="bold"), text_color_disabled=TEXT)
+        self._build_profiles_tab(tabs.tab("Profile"))
+        self._build_settings_tab(tabs.tab("Ustawienia"))
+
+        self.log_box = ctk.CTkTextbox(
+            tabs.tab("Log"), fg_color=CARD2, font=ctk.CTkFont(size=11), wrap="word", text_color=TEXT
         )
+        self.log_box.pack(fill="both", expand=True)
+        self.log_box.configure(state="disabled")
+
+        self.footer_label = ctk.CTkLabel(root, text="", font=ctk.CTkFont(size=11), text_color=MUTED, anchor="w")
+        self.footer_label.pack(fill="x", pady=(6, 0))
+
+    def _build_profiles_tab(self, tab: ctk.CTkFrame) -> None:
+        self._button(tab, "Zapisz bieżące ustawienia jako profil", self._save_profile, primary=True).pack(fill="x")
+        self.profile_list = tk.Listbox(
+            tab,
+            height=3,
+            activestyle="none",
+            exportselection=False,
+            bg=CARD2,
+            fg=TEXT,
+            selectbackground=GOLD,
+            selectforeground="#1a1405",
+            highlightthickness=0,
+            borderwidth=0,
+            font=("Segoe UI", 11),
+        )
+        self.profile_list.pack(fill="both", expand=True, pady=8)
+        row = ctk.CTkFrame(tab, fg_color="transparent")
+        row.pack(fill="x")
+        for text, command in (
+            ("Przywróć", self._restore_profile),
+            ("Zmień nazwę", self._rename_profile),
+            ("Usuń", self._delete_profile),
+        ):
+            self._button(row, text, command).pack(side="left", fill="x", expand=True, padx=3)
+
+    def _build_settings_tab(self, tab: ctk.CTkFrame) -> None:
         self.lock_on_start_var = tk.BooleanVar(value=self.settings.lock_on_start)
         self.autostart_var = tk.BooleanVar(value=self.settings.autostart)
         self.tray_var = tk.BooleanVar(value=self.settings.close_to_tray)
@@ -190,39 +290,10 @@ class App(ctk.CTk):
             ("Uruchamiaj razem z Windows", self.autostart_var, self._toggle_autostart),
             ("Zamknięcie okna minimalizuje do zasobnika", self.tray_var, self._save_options),
         ):
-            ctk.CTkSwitch(actions, text=text, variable=var, command=command).pack(anchor="w", padx=10, pady=3)
-
-        profiles = self._section(body, "Profile")
-        ctk.CTkButton(profiles, text="Zapisz bieżące ustawienia jako profil", command=self._save_profile).pack(
-            fill="x", padx=10, pady=(2, 6)
-        )
-        self.profile_list = tk.Listbox(
-            profiles,
-            height=4,
-            activestyle="none",
-            exportselection=False,
-            bg="#1d1e1e",
-            fg="#dce4ee",
-            selectbackground="#1f6aa5",
-            highlightthickness=0,
-            borderwidth=0,
-            font=("Segoe UI", 11),
-        )
-        self.profile_list.pack(fill="x", padx=10)
-        row = self._row(profiles)
-        for text, command in (
-            ("Przywróć profil", self._restore_profile),
-            ("Zmień nazwę", self._rename_profile),
-            ("Usuń profil", self._delete_profile),
-        ):
-            ctk.CTkButton(row, text=text, width=100, command=command).pack(
-                side="left", fill="x", expand=True, padx=2
-            )
-
-        log = self._section(body, "Log")
-        self.log_box = ctk.CTkTextbox(log, height=120, font=ctk.CTkFont(size=11), wrap="word")
-        self.log_box.pack(fill="x", padx=10, pady=(2, 8))
-        self.log_box.configure(state="disabled")
+            ctk.CTkSwitch(
+                tab, text=text, variable=var, command=command, text_color=TEXT,
+                progress_color=GOLD, button_color=TEXT, button_hover_color="#ffffff",
+            ).pack(anchor="w", padx=6, pady=8)
 
     # --- Start, zasobnik, zamykanie -----------------------------------------
 
@@ -327,6 +398,7 @@ class App(ctk.CTk):
         self.log_box.insert("end", "\n".join(self.log.entries()))
         self.log_box.configure(state="disabled")
         self.log_box.see("end")
+        self.footer_label.configure(text=message)
 
     def _show_error(self, error: BaseException) -> None:
         if isinstance(error, PermissionError):
@@ -354,27 +426,48 @@ class App(ctk.CTk):
             self._refresh_status()
         self.after(REFRESH_MS, self._auto_refresh)
 
+    def _render_status(self) -> None:
+        """Rysuje plakietki plików i panel podsumowania na podstawie ostatniego odczytu."""
+        by_name = {s.name: s for s in self._statuses}
+        for name in core.ALL_FILES:
+            status = by_name.get(name)
+            key = "none" if status is None else "missing" if not status.exists else "locked" if status.locked else "open"
+            color, background, text = PILLS[key]
+            self.file_dots[name].configure(text=text, text_color=color, fg_color=background)
+            modified = f"{status.modified:%d.%m.%Y %H:%M}" if status and status.modified else ""
+            self.file_info[name].configure(text=modified)
+
+        chosen = [by_name[n] for n in self._selected() if n in by_name and by_name[n].exists]
+        if self.game_dir is None:
+            color, title, sub = GRAY, "Nie znaleziono gry", "Wskaż folder League of Legends."
+        elif not chosen:
+            color, title, sub = RED, "Brak plików do ochrony", "Zaznacz istniejące pliki albo uruchom grę raz."
+        elif all(s.locked for s in chosen):
+            color, title, sub = GREEN, "Ustawienia chronione", "Gra nie nadpisze zaznaczonych plików."
+        elif any(s.locked for s in chosen):
+            color, title, sub = ORANGE, "Chronione częściowo", "Część zaznaczonych plików jest odblokowana."
+        else:
+            color, title, sub = ORANGE, "Ustawienia niezabezpieczone", "Logowanie na inne konto może je nadpisać."
+        self.hero_title.configure(text=f"●  {title}", text_color=color)
+        self.hero_sub.configure(text=sub)
+
+    def _on_select(self) -> None:
+        self._save_options()
+        self._render_status()
+
     def _refresh_status(self) -> None:
         game_dir = self.game_dir
-        self.folder_label.configure(text=str(game_dir) if game_dir else "Nie znaleziono")
+        self.folder_label.configure(text=shorten_path(game_dir) if game_dir else "Nie znaleziono folderu gry")
         if game_dir is None:
-            for name in core.ALL_FILES:
-                self.file_dots[name].configure(text_color=GRAY)
-                self.file_info[name].configure(text="—")
+            self._statuses = []
+            self._render_status()
             return
         self._refreshing = True
 
         def done(statuses: list[core.FileStatus]) -> None:
             self._refreshing = False
-            for status in statuses:
-                if not status.exists:
-                    color, text = RED, "brak pliku"
-                else:
-                    color = GREEN if status.locked else ORANGE
-                    state = "zablokowany" if status.locked else "odblokowany"
-                    text = f"{state}, {status.modified:%d.%m.%Y %H:%M}"
-                self.file_dots[status.name].configure(text_color=color)
-                self.file_info[status.name].configure(text=text)
+            self._statuses = statuses
+            self._render_status()
 
         def failed(error: BaseException) -> None:
             self._refreshing = False
