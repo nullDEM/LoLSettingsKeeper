@@ -20,6 +20,7 @@ T = TypeVar("T")
 APP_TITLE = "LoL Settings Keeper"
 GREEN, ORANGE, RED, GRAY = "#2ecc71", "#f39c12", "#e74c3c", "#7f8c8d"
 REFRESH_MS = 2000
+POLL_MS = 200  # jak często GUI odbiera wyniki z wątku roboczego
 
 
 class Dialog(ctk.CTkToplevel):
@@ -102,7 +103,7 @@ class App(ctk.CTk):
 
         if start_minimized and self.tray:
             self.withdraw()
-        self.after(50, self._poll_queue)
+        self.after(POLL_MS, self._poll_queue)
         self.after(100, self._startup)
 
     # --- Wątki --------------------------------------------------------------
@@ -126,7 +127,7 @@ class App(ctk.CTk):
         self._worker.submit(job).add_done_callback(finished)
 
     def _poll_queue(self) -> None:
-        self.after(50, self._poll_queue)  # najpierw: dialog niżej nie może zatrzymać pętli
+        self.after(POLL_MS, self._poll_queue)  # najpierw: dialog niżej nie może zatrzymać pętli
         while not self._dialog_open:
             try:
                 callback = self._ui_queue.get_nowait()
