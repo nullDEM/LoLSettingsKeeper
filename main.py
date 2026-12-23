@@ -19,17 +19,19 @@ T = TypeVar("T")
 
 APP_TITLE = "LoL Settings Keeper"
 
-# Paleta: ciemne tło, złoty akcent, kolory stanów.
-BG, CARD, CARD2, CARD3 = "#101216", "#1a1d23", "#242831", "#2f343f"
-TEXT, MUTED = "#ece9e2", "#8b919c"
-GOLD, GOLD_HOVER = "#c8aa6e", "#dcc088"
-GREEN, ORANGE, RED, GRAY = "#3ddc97", "#f5a524", "#ef5b5b", "#8b919c"
-# Stan pliku -> (kolor tekstu, tło plakietki, napis)
+# Paleta w stylu klienta LoL (Hextech): granat, złoto, błękit.
+BG, PANEL, PANEL2, PANEL3 = "#010a13", "#0a1428", "#1e2328", "#32281e"
+GOLD, GOLD_BRIGHT, GOLD_DARK, BORDER = "#c8aa6e", "#f0e6d2", "#785a28", "#463714"
+HEXTECH = "#0ac8b9"
+TEXT, MUTED = "#f0e6d2", "#a09b8c"
+GREEN, ORANGE, RED, GRAY = "#0acf83", "#e58a22", "#e84057", "#a09b8c"
+SERIF, SANS = "Georgia", "Segoe UI"
+# Stan pliku -> (kolor tekstu i ramki, tło plakietki, napis)
 PILLS = {
-    "locked": (GREEN, "#143527", "ZABLOKOWANY"),
-    "open": (ORANGE, "#3a2b0f", "ODBLOKOWANY"),
-    "missing": (RED, "#3b1a1d", "BRAK PLIKU"),
-    "none": (GRAY, CARD2, "—"),
+    "locked": (GREEN, "#06241c", "ZABLOKOWANY"),
+    "open": (ORANGE, "#2b1a08", "ODBLOKOWANY"),
+    "missing": (RED, "#2c0d14", "BRAK PLIKU"),
+    "none": (GRAY, PANEL2, "—"),
 }
 REFRESH_MS = 2000
 POLL_MS = 200  # jak często GUI odbiera wyniki z wątku roboczego
@@ -155,25 +157,52 @@ class App(ctk.CTk):
 
     # --- Budowa okna --------------------------------------------------------
 
-    def _card(self, parent: ctk.CTkBaseClass, **pack: Any) -> ctk.CTkFrame:
-        card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=14)
-        card.pack(fill="x", pady=pack.pop("pady", (0, 10)), **pack)
-        return card
+    def _panel(self, parent: ctk.CTkBaseClass, pady: tuple[int, int] = (0, 10)) -> ctk.CTkFrame:
+        panel = ctk.CTkFrame(parent, fg_color=PANEL, corner_radius=0, border_width=1, border_color=BORDER)
+        panel.pack(fill="x", pady=pady)
+        return panel
 
     def _button(
         self, parent: ctk.CTkBaseClass, text: str, command: Callable[[], None], primary: bool = False
     ) -> ctk.CTkButton:
         return ctk.CTkButton(
             parent,
-            text=text,
+            text=text.upper(),
             command=command,
             height=36,
-            corner_radius=10,
-            font=ctk.CTkFont(size=13, weight="bold" if primary else "normal"),
-            fg_color=GOLD if primary else CARD2,
-            hover_color=GOLD_HOVER if primary else CARD3,
-            text_color="#1a1405" if primary else TEXT,
+            corner_radius=0,
+            border_width=1,
+            border_color=GOLD if primary else GOLD_DARK,
+            font=ctk.CTkFont(family=SANS, size=12, weight="bold"),
+            fg_color=PANEL2,
+            hover_color=PANEL3,
+            text_color=GOLD_BRIGHT if primary else GOLD,
         )
+
+    def _ornament(self, parent: ctk.CTkBaseClass, pady: tuple[int, int] = (0, 10)) -> None:
+        row = ctk.CTkFrame(parent, fg_color="transparent", height=10)
+        row.pack(fill="x", pady=pady)
+        for side_first in (True, False):
+            line = ctk.CTkFrame(row, height=1, fg_color=GOLD_DARK, corner_radius=0)
+            if side_first:
+                line.pack(side="left", fill="x", expand=True, pady=5)
+                ctk.CTkLabel(row, text="◆", text_color=GOLD, font=ctk.CTkFont(size=9), width=18).pack(side="left")
+            else:
+                line.pack(side="left", fill="x", expand=True, pady=5)
+
+    def _hex_logo(self, parent: ctk.CTkBaseClass) -> tk.Canvas:
+        canvas = tk.Canvas(parent, width=46, height=50, bg=BG, highlightthickness=0)
+
+        def hexagon(cx: float, cy: float, r: float) -> list[float]:
+            return [
+                cx, cy - r, cx + r * 0.866, cy - r / 2, cx + r * 0.866, cy + r / 2,
+                cx, cy + r, cx - r * 0.866, cy + r / 2, cx - r * 0.866, cy - r / 2,
+            ]
+
+        canvas.create_polygon(hexagon(23, 25, 22), outline=GOLD, fill=PANEL, width=2)
+        canvas.create_polygon(hexagon(23, 25, 16), outline=HEXTECH, fill="", width=1)
+        canvas.create_text(23, 25, text="L", fill=GOLD_BRIGHT, font=(SERIF, 16, "bold"))
+        return canvas
 
     def _build_ui(self) -> None:
         self.configure(fg_color=BG)
@@ -181,29 +210,32 @@ class App(ctk.CTk):
         root.pack(fill="both", expand=True, padx=16, pady=(14, 8))
 
         head = ctk.CTkFrame(root, fg_color="transparent")
-        head.pack(fill="x", pady=(0, 10))
+        head.pack(fill="x", pady=(0, 6))
         folder_button = self._button(head, "Wskaż folder", self._choose_folder)
-        folder_button.configure(width=110, height=32)
+        folder_button.configure(width=118, height=30)
         folder_button.pack(side="right")
-        badge = ctk.CTkLabel(
-            head, text="L", width=40, height=40, corner_radius=12, fg_color=GOLD,
-            text_color="#1a1405", font=ctk.CTkFont(size=22, weight="bold"),
-        )
-        badge.pack(side="left")
+        self._hex_logo(head).pack(side="left")
         titles = ctk.CTkFrame(head, fg_color="transparent")
-        titles.pack(side="left", padx=10)
-        ctk.CTkLabel(titles, text=APP_TITLE, font=ctk.CTkFont(size=19, weight="bold"), text_color=TEXT).pack(anchor="w")
+        titles.pack(side="left", padx=12)
+        ctk.CTkLabel(
+            titles, text="LOL SETTINGS KEEPER", text_color=GOLD, font=ctk.CTkFont(family=SERIF, size=19, weight="bold")
+        ).pack(anchor="w")
         self.folder_label = ctk.CTkLabel(
-            titles, text="Szukam gry…", font=ctk.CTkFont(size=11), text_color=MUTED, anchor="w"
+            titles, text="Szukam gry…", font=ctk.CTkFont(family=SANS, size=11), text_color=MUTED, anchor="w"
         )
         self.folder_label.pack(anchor="w")
+        self._ornament(root)
 
-        hero = self._card(root)
-        self.hero_title = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=20, weight="bold"), anchor="w")
+        hero = self._panel(root)
+        self.hero_bar = ctk.CTkFrame(hero, width=4, height=1, corner_radius=0, fg_color=GRAY)
+        self.hero_bar.pack(side="left", fill="y", padx=(1, 0), pady=1)
+        body = ctk.CTkFrame(hero, fg_color="transparent")
+        body.pack(side="left", fill="both", expand=True)
+        self.hero_title = ctk.CTkLabel(body, text="", font=ctk.CTkFont(family=SERIF, size=20, weight="bold"), anchor="w")
         self.hero_title.pack(fill="x", padx=16, pady=(14, 0))
-        self.hero_sub = ctk.CTkLabel(hero, text="", font=ctk.CTkFont(size=12), text_color=MUTED, anchor="w")
+        self.hero_sub = ctk.CTkLabel(body, text="", font=ctk.CTkFont(family=SANS, size=12), text_color=MUTED, anchor="w")
         self.hero_sub.pack(fill="x", padx=16, pady=(0, 10))
-        buttons = ctk.CTkFrame(hero, fg_color="transparent")
+        buttons = ctk.CTkFrame(body, fg_color="transparent")
         buttons.pack(fill="x", padx=16, pady=(0, 14))
         self._button(buttons, "Zablokuj ustawienia", lambda: self._set_lock(True), primary=True).pack(
             side="left", fill="x", expand=True, padx=(0, 5)
@@ -212,7 +244,7 @@ class App(ctk.CTk):
             side="left", fill="x", expand=True, padx=(5, 0)
         )
 
-        files = self._card(root)
+        files = self._panel(root)
         self.file_vars: dict[str, tk.BooleanVar] = {}
         self.file_dots: dict[str, ctk.CTkLabel] = {}
         self.file_info: dict[str, ctk.CTkLabel] = {}
@@ -222,39 +254,68 @@ class App(ctk.CTk):
             var = tk.BooleanVar(value=name in self.settings.selected_files)
             ctk.CTkCheckBox(
                 row, text=name, variable=var, command=self._on_select, text_color=TEXT,
-                fg_color=GOLD, hover_color=GOLD_HOVER, border_color=MUTED, checkmark_color="#1a1405",
-                font=ctk.CTkFont(size=13),
+                fg_color=GOLD_DARK, hover_color=GOLD, border_color=GOLD_DARK, border_width=2,
+                checkmark_color=GOLD_BRIGHT, corner_radius=0, checkbox_width=18, checkbox_height=18,
+                font=ctk.CTkFont(family=SANS, size=13),
             ).pack(side="left")
             pill = ctk.CTkLabel(
-                row, text="", width=104, height=24, corner_radius=12, font=ctk.CTkFont(size=10, weight="bold")
+                row, text="", width=108, height=22, corner_radius=0,
+                font=ctk.CTkFont(family=SANS, size=10, weight="bold"),
             )
             pill.pack(side="right")
-            info = ctk.CTkLabel(row, text="", font=ctk.CTkFont(size=11), text_color=MUTED)
+            info = ctk.CTkLabel(row, text="", font=ctk.CTkFont(family=SANS, size=11), text_color=MUTED)
             info.pack(side="right", padx=10)
             self.file_vars[name], self.file_dots[name], self.file_info[name] = var, pill, info
 
-        tabs = ctk.CTkTabview(
-            root, fg_color=CARD, corner_radius=14, height=200,
-            segmented_button_fg_color=CARD2, segmented_button_selected_color=GOLD,
-            segmented_button_selected_hover_color=GOLD_HOVER, segmented_button_unselected_color=CARD2,
-            segmented_button_unselected_hover_color=CARD3, text_color=TEXT,
+        self._build_tabs(root)
+        self.footer_label = ctk.CTkLabel(
+            root, text="", font=ctk.CTkFont(family=SANS, size=11), text_color=MUTED, anchor="w"
         )
-        tabs.pack(fill="both", expand=True)
-        self.tabs = tabs
-        for title in ("Profile", "Ustawienia", "Log"):
-            tabs.add(title)
-        tabs._segmented_button.configure(font=ctk.CTkFont(size=12, weight="bold"), text_color_disabled=TEXT)
-        self._build_profiles_tab(tabs.tab("Profile"))
-        self._build_settings_tab(tabs.tab("Ustawienia"))
+        self.footer_label.pack(fill="x", pady=(6, 0))
 
+    def _build_tabs(self, parent: ctk.CTkBaseClass) -> None:
+        box = ctk.CTkFrame(parent, fg_color=PANEL, corner_radius=0, border_width=1, border_color=BORDER)
+        box.pack(fill="both", expand=True)
+        bar = ctk.CTkFrame(box, fg_color="transparent")
+        bar.pack(fill="x", padx=14, pady=(8, 0))
+        ctk.CTkFrame(box, height=1, fg_color=BORDER, corner_radius=0).pack(fill="x", padx=14)
+        holder = ctk.CTkFrame(box, fg_color="transparent")
+        holder.pack(fill="both", expand=True, padx=14, pady=10)
+
+        self._tab_buttons: dict[str, ctk.CTkButton] = {}
+        self._tab_lines: dict[str, ctk.CTkFrame] = {}
+        self._tab_frames: dict[str, ctk.CTkFrame] = {}
+        for title in ("Profile", "Ustawienia", "Log"):
+            cell = ctk.CTkFrame(bar, fg_color="transparent", width=1, height=1)
+            cell.pack(side="left", padx=(0, 20))
+            button = ctk.CTkButton(
+                cell, text=title.upper(), width=10, height=26, corner_radius=0, fg_color="transparent",
+                hover_color=PANEL, text_color=MUTED, font=ctk.CTkFont(family=SANS, size=12, weight="bold"),
+                command=lambda t=title: self._select_tab(t),
+            )
+            button.pack()
+            line = ctk.CTkFrame(cell, width=1, height=2, corner_radius=0, fg_color="transparent")
+            line.pack(fill="x")
+            self._tab_buttons[title], self._tab_lines[title] = button, line
+            self._tab_frames[title] = ctk.CTkFrame(holder, fg_color="transparent")
+
+        self._build_profiles_tab(self._tab_frames["Profile"])
+        self._build_settings_tab(self._tab_frames["Ustawienia"])
         self.log_box = ctk.CTkTextbox(
-            tabs.tab("Log"), fg_color=CARD2, font=ctk.CTkFont(size=11), wrap="word", text_color=TEXT
+            self._tab_frames["Log"], fg_color=BG, corner_radius=0, border_width=1, border_color=BORDER,
+            font=ctk.CTkFont(family=SANS, size=11), wrap="word", text_color=TEXT,
         )
         self.log_box.pack(fill="both", expand=True)
         self.log_box.configure(state="disabled")
+        self._select_tab("Profile")
 
-        self.footer_label = ctk.CTkLabel(root, text="", font=ctk.CTkFont(size=11), text_color=MUTED, anchor="w")
-        self.footer_label.pack(fill="x", pady=(6, 0))
+    def _select_tab(self, name: str) -> None:
+        for title, frame in self._tab_frames.items():
+            active = title == name
+            frame.pack_forget()
+            self._tab_buttons[title].configure(text_color=GOLD_BRIGHT if active else MUTED)
+            self._tab_lines[title].configure(fg_color=GOLD if active else "transparent")
+        self._tab_frames[name].pack(fill="both", expand=True)
 
     def _build_profiles_tab(self, tab: ctk.CTkFrame) -> None:
         self._button(tab, "Zapisz bieżące ustawienia jako profil", self._save_profile, primary=True).pack(fill="x")
@@ -263,13 +324,15 @@ class App(ctk.CTk):
             height=3,
             activestyle="none",
             exportselection=False,
-            bg=CARD2,
+            bg=BG,
             fg=TEXT,
-            selectbackground=GOLD,
-            selectforeground="#1a1405",
-            highlightthickness=0,
+            selectbackground=PANEL3,
+            selectforeground=GOLD,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=GOLD_DARK,
             borderwidth=0,
-            font=("Segoe UI", 11),
+            font=(SANS, 11),
         )
         self.profile_list.pack(fill="both", expand=True, pady=8)
         row = ctk.CTkFrame(tab, fg_color="transparent")
@@ -292,7 +355,8 @@ class App(ctk.CTk):
         ):
             ctk.CTkSwitch(
                 tab, text=text, variable=var, command=command, text_color=TEXT,
-                progress_color=GOLD, button_color=TEXT, button_hover_color="#ffffff",
+                font=ctk.CTkFont(family=SANS, size=12), progress_color=HEXTECH, fg_color=PANEL2,
+                button_color=GOLD, button_hover_color=GOLD_BRIGHT,
             ).pack(anchor="w", padx=6, pady=8)
 
     # --- Start, zasobnik, zamykanie -----------------------------------------
@@ -434,6 +498,7 @@ class App(ctk.CTk):
             key = "none" if status is None else "missing" if not status.exists else "locked" if status.locked else "open"
             color, background, text = PILLS[key]
             self.file_dots[name].configure(text=text, text_color=color, fg_color=background)
+            self.file_dots[name].configure(corner_radius=0)
             modified = f"{status.modified:%d.%m.%Y %H:%M}" if status and status.modified else ""
             self.file_info[name].configure(text=modified)
 
@@ -448,7 +513,8 @@ class App(ctk.CTk):
             color, title, sub = ORANGE, "Chronione częściowo", "Część zaznaczonych plików jest odblokowana."
         else:
             color, title, sub = ORANGE, "Ustawienia niezabezpieczone", "Logowanie na inne konto może je nadpisać."
-        self.hero_title.configure(text=f"●  {title}", text_color=color)
+        self.hero_title.configure(text=title.upper(), text_color=color)
+        self.hero_bar.configure(fg_color=color)
         self.hero_sub.configure(text=sub)
 
     def _on_select(self) -> None:
